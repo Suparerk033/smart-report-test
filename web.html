@@ -4996,6 +4996,15 @@
     const $ = id => document.getElementById(id);
     // Hosting modes: inside Apps Script (google.script.run) or static hosting such as GitHub Pages (fetch to the Apps Script /exec URL set in config.js).
     const API_URL = String(window.SR_API_URL || '').trim();
+    // Everything this page remembers is kept per server link, because all pages of one GitHub account share the same browser storage.
+    const STORE_ID = API_URL ? [...API_URL].reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381).toString(36) : 'local';
+    const perServer = kind => ({
+      getItem: k => window[kind].getItem(STORE_ID + ':' + k),
+      setItem: (k, v) => window[kind].setItem(STORE_ID + ':' + k, v),
+      removeItem: k => window[kind].removeItem(STORE_ID + ':' + k)
+    });
+    const localStorage = perServer('localStorage'), sessionStorage = perServer('sessionStorage');
+    const PENDING_DB = 'sr-pending-' + STORE_ID;
     const hasApi = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(API_URL);
     const inAppsScript = !!(window.google && google.script && google.script.run);
     const demo = new URLSearchParams(location.search).has('demo') || (!inAppsScript && !hasApi);
@@ -6710,7 +6719,7 @@
 
     // Going to LINE can reload this page and lose the attached photos. Keep them on THIS device only (never uploaded) for up to 60 minutes.
     const PENDING_TTL = 30 * 60 * 1000;
-    function pendingDB() { return new Promise((res, rej) => { const r = indexedDB.open('sr-pending', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(Error('blocked')); }); }
+    function pendingDB() { return new Promise((res, rej) => { const r = indexedDB.open(PENDING_DB, 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(Error('blocked')); }); }
     async function pendingOp(mode, fn) {
       try {
         const db = await pendingDB();
@@ -6789,7 +6798,7 @@
       try { if (token && !demo) await call('logout', token, readDevice()?.key || ''); } catch (_) {}
       try { LOCAL_KEYS.forEach(k => localStorage.removeItem(k)); } catch (_) {}
       clearSession();
-      try { await new Promise(res => { const r = indexedDB.deleteDatabase('sr-pending'); r.onsuccess = r.onerror = r.onblocked = () => res(); }); } catch (_) {}
+      try { await new Promise(res => { const r = indexedDB.deleteDatabase(PENDING_DB); r.onsuccess = r.onerror = r.onblocked = () => res(); }); } catch (_) {}
       location.replace(inAppsScript ? location.href : location.pathname + '?v=' + Date.now());
     }
     $('clearLocalBtn').onclick = clearLocalData;
